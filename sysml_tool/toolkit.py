@@ -109,8 +109,16 @@ def parse_value(text: str) -> dict:
     m = _RE_QUANTITY.match(t)
     if m:
         num = _number(m.group("num"))
+        named = named_unit(num, m.group("unit"))
+        if named is not None:
+            value, unit, display = named
+            out.update(kind="quantity", value=value, unit=unit, display=display)
+            return out
         num_text = m.group("num") if "/" not in m.group("num") and "≈" not in m.group("num") else _fmt(num)
-        out.update(kind="quantity", value=num, unit=m.group("unit"), display=f"{num_text} {m.group('unit')}")
+        if len(num_text.replace("-", "").replace(".", "").lstrip("0")) > 6:
+            num_text = _fmt(num)
+        unit_text = re.sub(r"\*\*(-?\d+)", lambda e: e.group(1).translate(_SUPERSCRIPT), m.group("unit"))
+        out.update(kind="quantity", value=num, unit=m.group("unit"), display=f"{num_text} {unit_text}")
         return out
     if t.startswith("(") and t.endswith(")"):
         items = [parse_value(p) for p in split_top_level(t[1:-1])]
@@ -128,6 +136,80 @@ def make_list(items: list[dict], text: Optional[str] = None) -> dict:
         return items[0]
     display = ", ".join(i["display"] for i in items)
     return {"kind": "list", "text": text or f"({display})", "display": display, "value": None, "items": items}
+
+
+_BASE_SYMBOLS = ("g", "m", "s", "A", "K", "mol", "cd")
+_RE_BASE_FACTOR = re.compile(r"^(?P<sym>[A-Za-z]+)(?:\^(?P<exp>-?\d+))?$")
+# Exponents over (kg, m, s, A, K) -> SI symbol. Order matters only for readability.
+_NAMED_UNITS = {
+    (1, 2, -3, -2, 0): "Ω",
+    (1, 1, -3, -2, 0): "Ω/m",
+    (1, 2, -3, -1, 0): "V",
+    (1, 2, -3, 0, 0): "W",
+    (1, 2, -2, 0, 0): "J",
+    (1, 1, -2, 0, 0): "N",
+    (1, -1, -2, 0, 0): "Pa",
+    (1, 0, 0, 0, 0): "kg",
+    (1, -1, 0, 0, 0): "kg/m",
+    (0, 2, 0, 0, 0): "m²",
+    (0, -2, 0, 1, 0): "A/m²",
+    (1, 1, -3, -1, 0): "V/m",
+    (-1, -3, 3, 2, 0): "S/m",
+    (1, 3, -3, -2, 0): "Ω·m",
+    (-1, -2, 3, 2, 0): "S",
+    (0, 0, 1, 1, 0): "C",
+}
+_ENGINEERING_UNITS = {"m²": (1e6, "mm²"), "A/m²": (1e-6, "A/mm²"), "S/m": (1e-6, "MS/m"), "Ω·m": (1e6, "Ω·mm²/m")}
+_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+_PREFIXED = {"Ω", "Ω/m", "V", "W", "J", "N", "Pa", "S", "C"}
+_PREFIXES = ((1e9, "G"), (1e6, "M"), (1e3, "k"), (1.0, ""), (1e-3, "m"), (1e-6, "µ"))
+
+
+def _unit_factors(text: str) -> Optional[dict]:
+    """`g*m**2/(A**2*s**3)` -> {"g": 1, "m": 2, "A": -2, "s": -3}; None if it is not built from base units."""
+    num, _, den = text.partition("/")
+    exps: dict[str, int] = {}
+    for part, sign in ((num, 1), (den, -1)):
+        part = part.strip()
+        if part.startswith("(") and part.endswith(")"):
+            part = part[1:-1]
+        if not part:
+            continue
+        for factor in part.replace("**", "^").split("*"):
+            factor = factor.strip()
+            if not factor:
+                continue
+            m = _RE_BASE_FACTOR.match(factor)
+            if not m or m.group("sym") not in _BASE_SYMBOLS:
+                return None
+            exps[m.group("sym")] = exps.get(m.group("sym"), 0) + sign * int(m.group("exp") or 1)
+    return exps
+
+
+def named_unit(value: Optional[float], unit: str) -> Optional[tuple[float, str, str]]:
+    """A quantity printed in base units (`5995 [g]`, `56.4 [g*m**2/(A**2*s**3)]`) as
+    (value in SI unit, SI symbol, display with a readable prefix), e.g. (0.0564, "Ω", "56.4 mΩ").
+    None for units that already have a name in the model (V, kW, GHz, ...) or are no
+    combination of base units."""
+    if value is None or not any(c in unit for c in "*/") and unit != "g":
+        return None
+    exps = _unit_factors(unit)
+    if exps is None:
+        return None
+    key = (exps.get("g", 0), exps.get("m", 0), exps.get("s", 0), exps.get("A", 0), exps.get("K", 0))
+    symbol = _NAMED_UNITS.get(key)
+    if symbol is None or exps.get("mol") or exps.get("cd"):
+        return None
+    si = value * 10.0 ** (-3 * key[0])
+    if symbol in _ENGINEERING_UNITS:
+        factor, shown = _ENGINEERING_UNITS[symbol]
+        return si * factor, shown, f"{_fmt(si * factor)} {shown}"
+    if symbol not in _PREFIXED:
+        return si, symbol, f"{_fmt(si)} {symbol}"
+    for factor, prefix in _PREFIXES:
+        if abs(si) >= factor or factor == _PREFIXES[-1][0]:
+            return si, symbol, f"{_fmt(si / factor)} {prefix}{symbol}"
+    return si, symbol, f"{_fmt(si)} {symbol}"
 
 
 def _fmt(value: Optional[float]) -> str:

@@ -131,7 +131,13 @@ function numericFigures() {
 }
 
 function defaultDirection(name) {
-  return /(preis|kosten|price|cost)$/i.test(name) ? -1 : 1;
+  return /(preis|kosten|price|cost|masse|gewicht|mass|weight|verlust|loss|abfall|drop)$/i.test(name) ? -1 : 1;
+}
+
+/** Does the expression of figure `a` use figure `b` (e.g. relativeVoltageDrop = voltageDrop / ...)? */
+function uses(a, b) {
+  const fig = pl().keyFigures.find((k) => k.name === a);
+  return new RegExp(`\\b${b}\\b`).test((fig && fig.expression) || "");
 }
 
 function autoAxes() {
@@ -140,8 +146,12 @@ function autoAxes() {
   // varied before constant, measured before derived; otherwise model order
   const varied = figs.filter((f) => f.distinct > 1).sort((a, b) => a.derived - b.derived);
   const pool = varied.length >= Math.min(3, figs.length) ? varied : [...varied, ...figs.filter((f) => f.distinct <= 1)];
-  const price = pool.find((f) => defaultDirection(f.name) < 0);
-  const order = price ? [price, ...pool.filter((f) => f !== price)] : pool;
+  // figures to minimise (price, mass, loss, ...) first, without one that is computed from another
+  const minimise = [];
+  for (const f of pool.filter((x) => defaultDirection(x.name) < 0)) {
+    if (!minimise.some((m) => uses(f.name, m.name) || uses(m.name, f.name))) minimise.push(f);
+  }
+  const order = [...minimise, ...pool.filter((f) => !minimise.includes(f))];
   const axes = order.slice(0, 3).map((f) => f.name);
   if (axes.join() === ex.axes.join()) return;
   ex.axes = axes;

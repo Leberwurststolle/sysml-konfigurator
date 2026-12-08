@@ -11,7 +11,12 @@ const state = {
 };
 
 const $ = (id) => document.getElementById(id);
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+/** `peakVoltageToStructure` -> may wrap before `Voltage`, `To`, `Structure` instead of mid-word. */
+function breakable(name) {
+  return esc(name).replace(/([a-z0-9])(?=[A-Z])/g, "$1<wbr>");
+}
 const shortName = (qn) => (qn || "").split("::").pop();
 const MARK = { satisfied: "✓", violated: "✗", undecided: "?", notApplicable: "–" };
 const SCOPE = { component: "Bauteil", interface: "Schnittstelle" };
@@ -296,7 +301,7 @@ function renderVariationPoints() {
       const id = `${vp.name}::${v.name}`;
       const shown = state.expanded.has(id) ? vp.attributeNames : relevant;
       const attrs = shown.filter((a) => a in v.attributes)
-        .map((a) => `<dt>${esc(a)}</dt><dd>${esc(valueText(v.attributes[a]))}</dd>`).join("");
+        .map((a) => `<dt>${breakable(a)}</dt><dd>${esc(valueText(v.attributes[a]))}</dd>`).join("");
       const hiddenCount = vp.attributeNames.length - relevant.length;
       const toggle = hiddenCount > 0
         ? `<button type="button" class="more" data-expand="${esc(id)}">${state.expanded.has(id) ? "weniger" : `alle ${vp.attributeNames.length} Attribute`}</button>` : "";
@@ -305,7 +310,7 @@ function renderVariationPoints() {
           <input type="radio" name="vp-${esc(vp.name)}" value="${esc(v.name)}" ${state.selection[vp.name] === v.name ? "checked" : ""}>
           <div class="variant-top">
             <div>
-              <div class="variant-name">${esc(v.name)}</div>
+              <div class="variant-name">${breakable(v.name)}</div>
               <div class="variant-type">${esc(shortName(v.type))}</div>
             </div>
             <span class="badge unknown" data-badge></span>

@@ -143,7 +143,7 @@ select:focus, input:focus, .btn:focus-visible, .tab:focus-visible { outline: 2px
 .variant:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .variant-top { display: flex; align-items: flex-start; gap: 8px; }
 .variant-top > div { min-width: 0; }
-.variant-name { font-weight: 600; overflow-wrap: anywhere; }
+.variant-name { font-weight: 600; overflow-wrap: break-word; min-width: 0; }
 .variant-type { color: var(--text-3); font-size: 11.5px; font-family: var(--mono); word-break: break-all; }
 .variant-label { color: var(--text-2); font-size: 12.5px; }
 .badge {
@@ -153,9 +153,9 @@ select:focus, input:focus, .btn:focus-visible, .tab:focus-visible { outline: 2px
 .badge.valid { background: var(--ok-soft); color: var(--ok); }
 .badge.invalid { background: var(--bad-soft); color: var(--bad); }
 .badge.unknown { background: var(--surface-2); color: var(--text-3); }
-.attrs { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 0; font-size: 12px; }
-.attrs dt { color: var(--text-3); }
-.attrs dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.attrs { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 10px; margin: 0; font-size: 12px; }
+.attrs dt { color: var(--text-3); min-width: 0; overflow-wrap: break-word; }
+.attrs dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .variant-foot { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--text-2); }
 .variant-foot .why { color: var(--bad); }
 .delta { font-variant-numeric: tabular-nums; }

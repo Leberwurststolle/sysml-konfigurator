@@ -255,8 +255,9 @@ class Extractor:
             for q in v["_queries"].values():
                 parts += [q, f'"{_SEP}"']
         lines, _ = self.tk.query_lines(self.files, "(" + ", ".join(parts) + ")")
-        if not lines:
-            # One unresolvable attribute fails the whole query; narrow down.
+        if lines.count(f'"{_SEP}"') != len(parts) // 2:
+            # One unresolvable attribute fails the whole query, an indeterminate one
+            # collapses the whole sequence to `<indeterminate>`; narrow down.
             if len(chunk) > 1:
                 for v in chunk:
                     self._query_chunk([v])
@@ -354,7 +355,12 @@ class Extractor:
         g = self.graph
         top = {vp["feature"]: vp for vp in variation_points if vp["parent"] is None}
         rules = []
-        for part in self._parts(system_types):
+        parts = self._parts(system_types)
+        # `part cable : Cable :> cables;` - the rules are checked on the specific part, not on the whole set
+        covered = {f["@id"] for p in parts for f in g.subsetted(p)}
+        for part in parts:
+            if part["@id"] in covered:
+                continue
             name = g.name(part)
             common = g.usage_type_closure(part)
             common_ids = {d["@id"] for d in common}
@@ -374,6 +380,7 @@ class Extractor:
                     if c["metaclass"] != "AssertConstraintUsage" or not c["expression"]:
                         continue
                     expression = rewrite_chains(c["expression"], lambda p: self._rebase([name], p, context))
+                    expression = rewrite_chains(expression, lambda p: self._system_bind(p, system_types))
                     rules.append(dict(c, scope="component", context=name, sourceExpression=c["expression"],
                                       expression=expression,
                                       appliesTo={vp["name"]: variants} if variants is not None and vp else None))
@@ -480,6 +487,19 @@ class Extractor:
             sub = self._resolve(path[1:], self.graph.usage_type_closure(child), depth + 1)
             return sub if isinstance(sub, str) else [path[0]] + sub
         return path
+
+    def _system_bind(self, path: list[str], system_types: list[dict]) -> Optional[str]:
+        """`feederCable.firstCableEnd.actualCurrent` -> `operatingCurrent` for
+        `bind feederCable.firstCableEnd.actualCurrent = operatingCurrent;` in the system
+        definition, so that a part's rule sees the values the system assigns to its features."""
+        for a, b in self._binds(system_types):
+            for x, y in ((a, b), (b, a)):
+                if not isinstance(x, list) or len(x) < 2 or path[:len(x)] != x:
+                    continue
+                if isinstance(y, str):
+                    return y if len(path) == len(x) else None
+                return self._spell(y + path[len(x):])
+        return None
 
     def _rebase(self, prefix: list[str], path: list[str], context: list[dict]) -> Optional[str]:
         """`threads` written in `CPU` -> `cpu.threads`; None if `path` is no feature of the context."""
